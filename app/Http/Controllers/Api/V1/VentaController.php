@@ -10,6 +10,7 @@ use App\Models\DetalleVenta;
 use App\Models\Producto;
 use App\Models\Usuario;
 use App\Models\Venta;
+use App\Services\FacturaMailService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -208,9 +209,19 @@ class VentaController extends BaseApiController
 
             $nuevaVenta->load(['usuario', 'cliente', 'detalles.producto']);
 
+            $mensajeExito = 'Venta registrada exitosamente con stock actualizado.';
+
+            // Enviar factura POS en PDF automáticamente si el cliente tiene correo válido
+            $mailResult = FacturaMailService::enviarFactura($nuevaVenta);
+            if ($mailResult['sent']) {
+                $mensajeExito .= " Factura POS enviada al correo {$mailResult['email']}.";
+            } elseif ($mailResult['email']) {
+                $mensajeExito .= " (Nota: no se pudo enviar la factura al correo {$mailResult['email']}).";
+            }
+
             return $this->sendResponse(
                 new VentaResource($nuevaVenta),
-                'Venta registrada exitosamente con stock actualizado.',
+                $mensajeExito,
                 201
             );
         } catch (\Throwable $e) {

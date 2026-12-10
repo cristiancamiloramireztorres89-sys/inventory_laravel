@@ -8,6 +8,11 @@ use App\Models\Usuario;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use App\Mail\CodigoRecuperacionMail;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 
@@ -210,5 +215,151 @@ class AuthController extends BaseApiController
         $usuario->delete();
 
         return $this->sendResponse([], "Usuario '$nombre' eliminado exitosamente.");
+    }
+
+    /**
+     * Paso 1 Recuperación: Enviar código OTP de 6 dígitos al correo del usuario.
+     */
+    public function enviarCodigoRecuperacion(Request $request): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'correo' => ['required', 'string', 'email'],
+        ], [
+            'correo.required' => 'Debes ingresar tu correo electrónico.',
+            'correo.email'    => 'Ingresa un formato de correo electrónico válido.',
+        ]);
+
+        if ($validator->fails()) {
+            return $this->sendError('Errores de validación', $validator->errors()->toArray(), 422);
+        }
+
+        $correo = strtolower(trim($request->input('correo')));
+        $usuario = Usuario::where('correo', $correo)->first();
+
+        if (! $usuario) {
+            return $this->sendError('El correo electrónico ingresado no se encuentra registrado en el sistema.', [], 404);
+        }
+
+        if (! $usuario->estaActivo()) {
+            return $this->sendError('Esta cuenta de usuario ha sido desactivada. Comunícate con el administrador.', [], 403);
+        }
+
+        $codigo = (string) random_int(100000, 999999);
+
+        DB::table('password_reset_tokens')->updateOrInsert(
+            ['email' => $correo],
+            [
+                'token'      => Hash::make($codigo),
+                'created_at' => now(),
+            ]
+        );
+
+        try {
+            Mail::to($correo)->send(new CodigoRecuperacionMail($codigo, $usuario->nombre));
+        } catch (\Throwable $e) {
+            Log::warning("Error al enviar código de recuperación API a {$correo}: " . $e->getMessage());
+            return $this->sendError('No se pudo enviar el correo de verificación en este momento. Intenta más tarde.', [], 500);
+        }
+
+        return $this->sendResponse(
+            ['correo' => $correo],
+            "Hemos enviado un código de seguridad de 6 dígitos a {$correo}."
+        );
+    }
+
+    /**
+     * Paso 2 Recuperación: Verificar que el código de 6 dígitos sea válido y no haya expirado.
+     */
+    public function verificarCodigoRecuperacion(Request $request): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'correo' => ['required', 'string', 'email'],
+            'codigo' => ['required', 'string', 'size:6'],
+        ], [
+            'correo.required' => 'El correo es obligatorio.',
+            'codigo.required' => 'Debes ingresar el código de 6 dígitos.',
+            'codigo.size'     => 'El código debe contener exactamente 6 dígitos.',
+        ]);
+
+        if ($validator->fails()) {
+            return $this->sendError('Errores de validación', $validator->errors()->toArray(), 422);
+        }
+
+        $correo = strtolower(trim($request->input('correo')));
+        $codigo = trim($request->input('codigo'));
+
+        $registro = DB::table('password_reset_tokens')->where('email', $correo)->first();
+
+        if (! $registro) {
+            return $this->sendError('No hay ninguna solicitud de recuperación activa para este correo.', [], 404);
+        }
+
+        if ($registro->created_at && Carbon::parse($registro->created_at)->addMinutes(15)->isPast()) {
+            return $this->sendError('El código de seguridad ha expirado (validez de 15 minutos). Solicita uno nuevo.', [], 410);
+        }
+
+        if (! Hash::check($codigo, $registro->token)) {
+            return $this->sendError('El código de verificación ingresado es incorrecto.', [], 422);
+        }
+
+        return $this->sendResponse(
+            ['correo' => $correo, 'verificado' => true],
+            '¡Código verificado con éxito! Ahora define tu nueva contraseña.'
+        );
+    }
+
+    /**
+     * Paso 3 Recuperación: Actualizar la contraseña con el código verificado.
+     */
+    public function restablecerContrasena(Request $request): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'correo'     => ['required', 'string', 'email'],
+            'codigo'     => ['required', 'string', 'size:6'],
+            'contrasena' => ['required', 'string', 'min:6', 'confirmed'],
+        ], [
+            'correo.required'      => 'El correo es obligatorio.',
+            'codigo.required'      => 'El código de verificación es obligatorio.',
+            'codigo.size'          => 'El código debe tener 6 dígitos.',
+            'contrasena.required'  => 'Debes ingresar una nueva contraseña.',
+            'contrasena.min'       => 'La nueva contraseña debe tener al menos 6 caracteres.',
+            'contrasena.confirmed' => 'La confirmación de la contraseña no coincide.',
+        ]);
+
+        if ($validator->fails()) {
+            return $this->sendError('Errores de validación', $validator->errors()->toArray(), 422);
+        }
+
+        $correo = strtolower(trim($request->input('correo')));
+        $codigo = trim($request->input('codigo'));
+
+        $registro = DB::table('password_reset_tokens')->where('email', $correo)->first();
+
+        if (! $registro) {
+            return $this->sendError('No hay una solicitud de recuperación activa para este correo.', [], 404);
+        }
+
+        if ($registro->created_at && Carbon::parse($registro->created_at)->addMinutes(15)->isPast()) {
+            return $this->sendError('El código de seguridad ha expirado. Solicita uno nuevo.', [], 410);
+        }
+
+        if (! Hash::check($codigo, $registro->token)) {
+            return $this->sendError('Código de verificación inválido.', [], 422);
+        }
+
+        $usuario = Usuario::where('correo', $correo)->first();
+        if (! $usuario) {
+            return $this->sendError('Usuario no encontrado.', [], 404);
+        }
+
+        $usuario->contrasena = Hash::make($request->input('contrasena'));
+        $usuario->save();
+
+        DB::table('password_reset_tokens')->where('email', $correo)->delete();
+
+        return $this->sendResponse(
+            [],
+            '¡Tu contraseña ha sido restablecida exitosamente! Ya puedes iniciar sesión.'
+        );
     }
 }

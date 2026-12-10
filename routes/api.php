@@ -23,6 +23,9 @@ Route::prefix('v1')->group(function () {
     // 1. Rutas Públicas (Sin Token)
     // ==========================================
     Route::post('/login', [AuthController::class, 'login']);
+    Route::post('/password/send-code', [AuthController::class, 'enviarCodigoRecuperacion']);
+    Route::post('/password/verify-code', [AuthController::class, 'verificarCodigoRecuperacion']);
+    Route::post('/password/reset', [AuthController::class, 'restablecerContrasena']);
 
     // ==========================================
     // 2. Rutas Protegidas (Requieren Token Sanctum)

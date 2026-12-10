@@ -31,8 +31,17 @@ class AppServiceProvider extends ServiceProvider
 
         // Registrar transporte de correo Brevo API (HTTPS puerto 443)
         \Illuminate\Support\Facades\Mail::extend('brevo', function (array $config = []) {
-            $key = config('services.brevo.key') ?? env('BREVO_API_KEY');
-            return (new \Symfony\Component\Mailer\Bridge\Brevo\Transport\BrevoTransportFactory())->create(
+            $key = trim((string) (config('services.brevo.key') ?? env('BREVO_API_KEY') ?? ''));
+
+            if ($key === '') {
+                throw new \RuntimeException('La variable de entorno BREVO_API_KEY no está configurada.');
+            }
+
+            $httpClient = \Symfony\Component\HttpClient\HttpClient::create([
+                'timeout' => 10,
+            ]);
+
+            return (new \Symfony\Component\Mailer\Bridge\Brevo\Transport\BrevoTransportFactory(null, $httpClient))->create(
                 new \Symfony\Component\Mailer\Transport\Dsn('brevo+api', 'default', $key)
             );
         });
