@@ -228,4 +228,38 @@ class VentaController extends BaseApiController
             return $this->sendError('Ocurrió un error al procesar la venta: ' . $e->getMessage(), [], 500);
         }
     }
+
+    /**
+     * Eliminar una venta y restaurar automáticamente el stock de los productos.
+     */
+    public function destroy(int $id, Request $request): JsonResponse
+    {
+        /** @var Usuario $usuario */
+        $usuario = $request->user();
+
+        $venta = Venta::with('detalles.producto')->find($id);
+        if (! $venta) {
+            return $this->sendError('La venta solicitada no existe.', [], 404);
+        }
+
+        if (! $usuario->esAdmin() && $venta->id_usuario !== $usuario->id_usuario) {
+            return $this->sendError('No tienes permiso para eliminar esta venta.', [], 403);
+        }
+
+        try {
+            DB::transaction(function () use ($venta) {
+                foreach ($venta->detalles as $detalle) {
+                    if ($detalle->producto) {
+                        $detalle->producto->increment('stock_actual', $detalle->cantidad);
+                    }
+                }
+                $venta->detalles()->delete();
+                $venta->delete();
+            });
+
+            return $this->sendResponse([], 'Venta eliminada exitosamente y stock restaurado en el inventario.');
+        } catch (\Throwable $e) {
+            return $this->sendError('Error al eliminar la venta: ' . $e->getMessage(), [], 500);
+        }
+    }
 }

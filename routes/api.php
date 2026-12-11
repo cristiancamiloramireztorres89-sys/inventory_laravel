@@ -60,11 +60,13 @@ Route::prefix('v1')->group(function () {
         Route::get('/ventas', [VentaController::class, 'index']);
         Route::post('/ventas', [VentaController::class, 'store']);
         Route::get('/ventas/{id}', [VentaController::class, 'show']);
+        Route::delete('/ventas/{id}', [VentaController::class, 'destroy']);
 
         // --- Compras y Proveedores (Reabastecimiento Móvil) ---
         Route::get('/compras', [CompraController::class, 'index']);
         Route::post('/compras', [CompraController::class, 'store']);
         Route::get('/compras/{id}', [CompraController::class, 'show']);
+        Route::delete('/compras/{id}', [CompraController::class, 'destroy']);
         Route::get('/proveedores', [CompraController::class, 'proveedores']);
     });
 });

@@ -192,4 +192,38 @@ class CompraController extends BaseApiController
             'Proveedores recuperados exitosamente.'
         );
     }
+
+    /**
+     * Eliminar una compra y descontar las existencias correspondientes del inventario.
+     */
+    public function destroy(int $id, Request $request): JsonResponse
+    {
+        /** @var Usuario $usuario */
+        $usuario = $request->user();
+
+        $compra = Compra::with('detalles.producto')->find($id);
+        if (! $compra) {
+            return $this->sendError('La compra solicitada no existe.', [], 404);
+        }
+
+        if (! $usuario->esAdmin() && $compra->id_usuario !== $usuario->id_usuario) {
+            return $this->sendError('No tienes permiso para eliminar esta compra.', [], 403);
+        }
+
+        try {
+            DB::transaction(function () use ($compra) {
+                foreach ($compra->detalles as $detalle) {
+                    if ($detalle->producto) {
+                        $detalle->producto->decrement('stock_actual', $detalle->cantidad);
+                    }
+                }
+                $compra->detalles()->delete();
+                $compra->delete();
+            });
+
+            return $this->sendResponse([], 'Compra eliminada exitosamente y stock ajustado en el inventario.');
+        } catch (\Throwable $e) {
+            return $this->sendError('Error al eliminar la compra: ' . $e->getMessage(), [], 500);
+        }
+    }
 }
