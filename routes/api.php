@@ -49,6 +49,10 @@ Route::prefix('v1')->group(function () {
         // --- Productos y Verificación de Stock ---
         Route::get('/productos', [ProductoController::class, 'index']);
         Route::get('/productos/{id}', [ProductoController::class, 'show']);
+        Route::post('/productos', [ProductoController::class, 'store']);
+        Route::match(['put', 'post'], '/productos/{id}', [ProductoController::class, 'update']);
+        Route::patch('/productos/{id}/toggle', [ProductoController::class, 'toggle']);
+        Route::delete('/productos/{id}', [ProductoController::class, 'destroy']);
         Route::post('/productos/verificar-stock', [ProductoController::class, 'verificarStock']);
 
         // --- Clientes ---
