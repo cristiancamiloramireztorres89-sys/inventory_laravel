@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Api\BaseApiController;
 use App\Http\Resources\Api\V1\UsuarioResource;
 use App\Models\Usuario;
+use App\Services\ImageService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -360,6 +361,49 @@ class AuthController extends BaseApiController
         return $this->sendResponse(
             [],
             '¡Tu contraseña ha sido restablecida exitosamente! Ya puedes iniciar sesión.'
+        );
+    }
+
+    /**
+     * Actualizar perfil y foto del usuario autenticado desde Flutter.
+     */
+    public function actualizarPerfil(Request $request): JsonResponse
+    {
+        /** @var Usuario $usuario */
+        $usuario = $request->user();
+
+        $validator = Validator::make($request->all(), [
+            'nombre' => ['nullable', 'string', 'max:150'],
+            'telefono' => ['nullable', 'string', 'max:30'],
+        ]);
+
+        if ($validator->fails()) {
+            return $this->sendError('Errores de validación', $validator->errors()->toArray(), 422);
+        }
+
+        $data = [];
+        if ($request->filled('nombre')) {
+            $data['nombre'] = trim($request->input('nombre'));
+        }
+        if ($request->has('telefono')) {
+            $data['telefono'] = $request->input('telefono') ? trim((string) $request->input('telefono')) : null;
+        }
+
+        if ($request->hasFile('foto')) {
+            $data['foto'] = ImageService::processToBase64($request->file('foto'), 400, 400, 82);
+        } elseif ($request->filled('foto') && str_starts_with((string) $request->input('foto'), 'data:image/')) {
+            $data['foto'] = $request->input('foto');
+        }
+
+        if (! empty($data)) {
+            $usuario->update($data);
+        }
+
+        $usuario->load('rol');
+
+        return $this->sendResponse(
+            new UsuarioResource($usuario),
+            'Perfil actualizado exitosamente.'
         );
     }
 }

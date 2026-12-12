@@ -35,6 +35,7 @@ Route::prefix('v1')->group(function () {
         // --- Autenticación y Perfil de Usuario ---
         Route::post('/logout', [AuthController::class, 'logout']);
         Route::get('/perfil', [AuthController::class, 'perfil']);
+        Route::match(['put', 'post'], '/perfil', [AuthController::class, 'actualizarPerfil']);
         Route::get('/usuarios', [AuthController::class, 'usuarios']);
         Route::post('/usuarios', [AuthController::class, 'crearUsuario']);
 
@@ -80,6 +81,7 @@ Route::post('/login', [AuthController::class, 'login']);
 Route::middleware('auth:sanctum')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/perfil', [AuthController::class, 'perfil']);
+        Route::match(['put', 'post'], '/perfil', [AuthController::class, 'actualizarPerfil']);
         Route::get('/usuarios', [AuthController::class, 'usuarios']);
         Route::post('/usuarios', [AuthController::class, 'crearUsuario']);
     Route::get('/user', [AuthController::class, 'perfil']);
